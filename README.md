@@ -1,202 +1,138 @@
-# MCP Server Example - Google Calendar Integration
+# MCP Server Example: Google Calendar Integration
 
-Um servidor MCP (Model Context Protocol) que integra com o Google Calendar API para buscar e retornar eventos do calendário por data.
+[![CI](https://github.com/felipeandrademorais/mcp-server-example/actions/workflows/ci.yml/badge.svg)](https://github.com/felipeandrademorais/mcp-server-example/actions/workflows/ci.yml)
+[![TypeScript](https://img.shields.io/badge/TypeScript-ESM-3178C6.svg)](https://www.typescriptlang.org/)
+[![MCP SDK](https://img.shields.io/badge/MCP%20SDK-1.21-6f42c1.svg)](https://modelcontextprotocol.io/)
 
-## 📋 Índice
+A minimal, working **Model Context Protocol (MCP)** stdio server written in TypeScript that exposes Google Calendar events to MCP-compatible AI clients (such as Cursor and Claude Desktop) via a Zod-validated `getMyCalendarDataByDate` tool. Includes presentation slides ([`Apresentação.pdf`](Apresenta%C3%A7%C3%A3o.pdf)) from a technical talk on building MCP servers.
 
-- [Sobre o Projeto](#sobre-o-projeto)
-- [Funcionalidades](#funcionalidades)
-- [Pré-requisitos](#pré-requisitos)
-- [Instalação](#instalação)
-- [Configuração](#configuração)
-- [Uso](#uso)
-- [Integração com Cursor](#integração-com-cursor)
-- [Estrutura do Projeto](#estrutura-do-projeto)
-- [Dependências](#dependências)
-- [Scripts Disponíveis](#scripts-disponíveis)
-- [API e Ferramentas](#api-e-ferramentas)
-- [Exemplos](#exemplos)
-- [Troubleshooting](#troubleshooting)
-- [Contribuindo](#contribuindo)
-- [Licença](#licença)
+---
 
-## 🎯 Sobre o Projeto
+## Architecture
 
-Este projeto implementa um servidor MCP que permite acessar dados do Google Calendar através do Model Context Protocol. O servidor fornece uma ferramenta (`getMyCalendarDataByDate`) que busca eventos do calendário para uma data específica, filtrando automaticamente eventos relacionados a "Home" e retornando uma lista formatada de reuniões.
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Developer / AI User
+    participant Client as MCP Client (Cursor / Claude Desktop)
+    participant Server as mcp-server-example (StdioServerTransport)
+    participant Zod as Zod Schema & Date Utils
+    participant GCal as Google Calendar API v3
 
-## ✨ Funcionalidades
+    User->>Client: "What meetings do I have on 2025-11-12?"
+    Client->>Server: JSON-RPC tool call: getMyCalendarDataByDate({ date })
+    Server->>Zod: Validate date string & compute 24h UTC window
+    Server->>GCal: events.list(calendarId, timeMin, timeMax, singleEvents=true)
+    GCal-->>Server: Calendar events list
+    Server-->>Client: Structured JSON ({ meetings: [...] })
+    Client-->>User: Formatted daily schedule
+```
 
-- **Busca de Eventos por Data**: Recupera todos os eventos de um calendário específico para uma data fornecida
-- **Filtro Automático**: Remove automaticamente eventos que contenham "Home" no título
-- **Formatação de Dados**: Retorna eventos formatados com título e horário de início
-- **Validação de Entrada**: Valida o formato da data usando Zod
-- **Tratamento de Erros**: Retorna mensagens de erro estruturadas em caso de falhas
+---
 
-## 🔧 Pré-requisitos
+## Key Capabilities
 
-Antes de começar, certifique-se de ter instalado:
+- **MCP Stdio Server:** Implements `McpServer` + `StdioServerTransport` using `@modelcontextprotocol/sdk`.
+- **Strict Input Validation:** Validates date parameters via Zod (`dateInputSchema`) before hitting external APIs.
+- **24-Hour UTC Windowing:** Computes deterministic day boundaries (`00:00:00.000Z` to next day `00:00:00.000Z`) and requests expanded single events ordered by `startTime` (up to 10 results).
+- **Zero-Dependency Unit Tests:** Pure date-range, validation, and formatting utilities tested via Node's native test runner (`node --test`).
 
-- **Node.js** (versão 18 ou superior)
-- **npm** ou **yarn**
-- Uma conta Google com acesso à Google Calendar API
-- Uma chave de API do Google (API Key pública)
-- O ID do calendário que deseja acessar
+---
 
-## 📦 Instalação
+## Prerequisites
 
-1. Clone o repositório ou navegue até o diretório do projeto:
+- **Node.js 24+** (or Node.js 20+ when running via `npx tsx`)
+- A Google Cloud project with **Google Calendar API** enabled and an API key
+- A target Google **Calendar ID** (e.g., your Google account email for a public/shared calendar)
+
+---
+
+## Quick Start
 
 ```bash
+# 1. Clone and install dependencies
+git clone https://github.com/felipeandrademorais/mcp-server-example.git
 cd mcp-server-example
-```
-
-2. Instale as dependências:
-
-```bash
 npm install
+
+# 2. Configure environment variables
+cp .env.example .env
 ```
 
-## ⚙️ Configuração
-
-### 1. Obter Credenciais do Google
-
-1. Acesse o [Google Cloud Console](https://console.cloud.google.com/)
-2. Crie um novo projeto ou selecione um existente
-3. Ative a **Google Calendar API** para o seu projeto
-4. Vá para **Credenciais** e crie uma **Chave de API** (API Key)
-5. Copie a chave de API gerada
-
-### 2. Obter o ID do Calendário
-
-O ID do calendário é seu E-mail Google
-
-### 3. Configurar Variáveis de Ambiente
-
-Crie um arquivo `.env` na raiz do projeto com as seguintes variáveis:
+Set the variables in `.env`:
 
 ```env
-GOOGLE_PUBLIC_API_KEY=sua_chave_api_aqui
-CALENDAR_ID=seu_email_google
+GOOGLE_PUBLIC_API_KEY=your_google_api_key
+CALENDAR_ID=your_calendar_id
 ```
 
-## 🚀 Uso
-
-### Executar o Servidor
-
-Para iniciar o servidor MCP:
+Run locally:
 
 ```bash
-npm start
+npm start      # Run MCP stdio server via tsx
+npm run dev    # Run in watch mode
+npm test       # Run unit tests
 ```
 
-Ou em modo de desenvolvimento (com watch):
+---
 
-```bash
-npm run dev
+## Connecting to Cursor / MCP Clients
+
+Add the server to your MCP client configuration (for example, `.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "mcp-server-example": {
+      "command": "npx",
+      "args": ["tsx", "/absolute/path/to/mcp-server-example/index.ts"],
+      "env": {
+        "GOOGLE_PUBLIC_API_KEY": "your_google_api_key",
+        "CALENDAR_ID": "your_calendar_id"
+      }
+    }
+  }
+}
 ```
 
-### Como Funciona
+---
 
-O servidor MCP é executado via stdio (entrada/saída padrão) e aguarda requisições do cliente MCP. Ele expõe a ferramenta `getMyCalendarDataByDate` que pode ser chamada através de um cliente MCP compatível.
+## Exposed Tool Contract
 
-## 🎨 Integração com Cursor
+### `getMyCalendarDataByDate`
 
-   Abra o arquivo de configuração do MCP e adicione a seguinte configuração:
+- **Input:** `{ "date": "2025-11-12" }` (any date string accepted by `Date.parse()`)
+- **Success Response:**
 
-   ```json
-   {
-     "mcpServers": {
-       "mcp-server-example": {
-         "command": "npx",
-         "args": [
-          "tsx",
-           "/caminho/absoluto/para/o/projeto/index.ts"
-         ],
-         "env": {
-           "GOOGLE_PUBLIC_API_KEY": "sua_chave_api_aqui",
-           "CALENDAR_ID": "seu_email_google"
-         }
-       }
-     }
-   }
-   ```
-
-   Após salvar o arquivo de configuração, reinicie o Cursor completamente para que as mudanças tenham efeito.
-
-## 📁 Estrutura do Projeto
-
-```
-mcp-server-example/
-├── index.ts              # Arquivo principal do servidor MCP
-├── package.json          # Dependências e scripts do projeto
-├── package-lock.json     # Lock file das dependências
-├── .env                  # Variáveis de ambiente (não versionado)
-├── .env.example          # Exemplo de variáveis de ambiente
-├── .gitignore           # Arquivos ignorados pelo Git
-└── README.md            # Documentação do projeto
-```
-
-## 📚 Dependências
-
-### Dependências Principais
-
-- **@modelcontextprotocol/sdk** (^1.21.0): SDK oficial do Model Context Protocol para Node.js
-- **googleapis** (^164.1.0): Cliente oficial do Google APIs para Node.js
-- **zod** (^3.25.76): Biblioteca de validação de esquemas TypeScript-first
-- **dotenv** (^17.2.3): Carrega variáveis de ambiente de arquivos `.env`
-
-### Dependências de Desenvolvimento
-
-- **@types/node** (^24.10.0): Definições de tipos TypeScript para Node.js
-
-## 📜 Scripts Disponíveis
-
-- `npm start`: Executa o servidor usando `tsx`
-- `npm run dev`: Executa o servidor em modo watch (reinicia automaticamente em mudanças)
-
-## 🔌 API e Ferramentas
-
-### Ferramenta: `getMyCalendarDataByDate`
-
-Busca eventos do calendário para uma data específica.
-
-#### Parâmetros
-
-- `date` (string, obrigatório): Data no formato ISO 8601 ou qualquer formato válido reconhecido por `Date.parse()`
-
-#### Retorno
-
-O retorno é um objeto JSON com a seguinte estrutura:
-
-**Sucesso:**
 ```json
 {
   "meetings": [
-    "Reunião de Equipe at 2024-01-15T10:00:00-03:00",
-    "Almoço com Cliente at 2024-01-15T12:30:00-03:00"
+    "Architecture Sync at 2025-11-12T10:00:00-03:00",
+    "Product Review at 2025-11-12T14:30:00-03:00"
   ]
 }
 ```
 
-**Sem eventos:**
-```json
-{
-  "meetings": []
-}
+- **Empty Day Response:** `{ "meetings": [] }`
+- **Error Response:** `{ "error": "<error message>" }`
+
+---
+
+## Project Structure
+
+```text
+mcp-server-example/
+├── .github/workflows/ci.yml   # GitHub Actions CI running unit tests on Node 24
+├── index.ts                   # MCP server registration & Google Calendar integration
+├── calendar.ts                # Zod schema, UTC range builder & event formatter
+├── calendar.test.ts           # Native Node unit tests
+├── Apresentação.pdf           # Talk slides on building MCP servers
+├── .env.example               # Environment variables template
+└── package.json               # Dependencies and scripts
 ```
 
-**Erro:**
-```json
-{
-  "error": "Mensagem de erro aqui"
-}
-```
+---
 
-## 🔗 Links Úteis
+## License
 
-- [Model Context Protocol Documentation](https://modelcontextprotocol.io/)
-- [Google Calendar API Documentation](https://developers.google.com/calendar/api)
-- [Google Cloud Console](https://console.cloud.google.com/)
-- [Zod Documentation](https://zod.dev/)
-
-
+ISC

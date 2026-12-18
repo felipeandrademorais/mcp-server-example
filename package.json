@@ -1,14 +1,21 @@
 {
   "name": "mcp-server-example",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Model Context Protocol (MCP) stdio server integrating Google Calendar API with Zod validation",
+  "main": "index.ts",
   "scripts": {
     "start": "npx tsx index.ts",
-    "dev": "npx tsx watch index.ts"
+    "dev": "npx tsx watch index.ts",
+    "test": "node --test calendar.test.ts"
   },
-  "keywords": [],
-  "author": "",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "google-calendar",
+    "typescript",
+    "ai-tools"
+  ],
+  "author": "Felipe Andrade de Morais",
   "license": "ISC",
   "type": "module",
   "dependencies": {
